@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (Laravel)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+
+      # composer.json menulis php ^8.3, tapi composer.lock memuat paket Symfony 8 yang butuh PHP >= 8.4.1.
+      # Lokal memakai 8.5, jadi CI mengikuti 8.5.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          # intl dan zip dibutuhkan Filament (panel /admin) dan openspout. "xml" membawa dom, xmlreader, xmlwriter.
+          extensions: mbstring, intl, zip, xml, fileinfo, pdo_sqlite, sqlite3
+          coverage: none
+
+      - name: Siapkan .env dari contoh (tanpa rahasia)
+        run: cp .env.example .env
+
+      - run: composer install --no-interaction --no-progress --prefer-dist
+
+      - run: php artisan key:generate
+
+      # phpunit.xml memakai sqlite :memory:, jadi tidak perlu berkas database.
+      - run: php artisan test
+
+  app:
+    name: App (Flutter)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      # Dipatok ke versi yang dipakai lokal. Aksi ini juga mengekspor FLUTTER_ROOT,
+      # yang dibaca test/support/fakes.dart untuk memuat font Roboto asli.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter analyze
+
+      - run: flutter test
